@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.28;
+import {IDocumentRegistry} from "./IDocumentRegistry.sol";
 
-contract DocumentRegistry {
+contract DocumentRegistry is IDocumentRegistry {
     struct Document {
         address registeredBy;
         uint256 registeredAt;
@@ -49,6 +50,7 @@ contract DocumentRegistry {
         address registeredBy
     )
         external
+        override
         onlyRegistrationService
         notRegistered(documentHash)
     {

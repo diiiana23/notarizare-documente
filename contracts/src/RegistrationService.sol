@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.28;
 
-import {DocumentRegistry} from "./DocumentRegistry.sol";
+import {IDocumentRegistry} from "./IDocumentRegistry.sol";
 
 contract RegistrationService {
     address public admin;
-    DocumentRegistry public registry;
+    IDocumentRegistry public registry;
     uint256 public registrationFee;
+
+    mapping(address => uint256) public pendingWithdrawals;
 
     event RegistrationPaid(
         bytes32 indexed documentHash,
@@ -26,7 +28,7 @@ contract RegistrationService {
         );
 
         admin = msg.sender;
-        registry = DocumentRegistry(registryAddress);
+        registry = IDocumentRegistry(registryAddress);
         registrationFee = fee;
     }
 
@@ -41,6 +43,8 @@ contract RegistrationService {
     {
         require(msg.value == registrationFee, "Incorrect registration fee");
 
+        pendingWithdrawals[admin] += msg.value;
+
         emit RegistrationPaid(documentHash, msg.sender, msg.value);
 
         registry.registerDocument(documentHash, msg.sender);
@@ -50,12 +54,15 @@ contract RegistrationService {
         external
         onlyAdmin
     {
-        uint256 amount = address(this).balance;
+        uint256 amount = pendingWithdrawals[msg.sender];
+
         require(amount > 0, "No fees to withdraw");
 
-        emit FeesWithdrawn(admin, amount);
+        pendingWithdrawals[msg.sender] = 0;
 
-        (bool success,) = payable(admin).call{value: amount}("");
+        emit FeesWithdrawn(msg.sender, amount);
+
+        (bool success,) = payable(msg.sender).call{value: amount}("");
         require(success, "Withdrawal failed");
     }
 }

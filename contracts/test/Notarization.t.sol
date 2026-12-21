@@ -231,4 +231,56 @@ contract NotarizationTest is Test {
         vm.expectRevert("No fees to withdraw");
         service.withdrawFees();
     }
+
+    function test_FeesAccumulateForAdmin() public {
+        bytes32 secondHash = keccak256("Al doilea document");
+
+        vm.prank(alice);
+        service.registerDocument{value: FEE}(DOCUMENT_HASH);
+
+        vm.prank(bob);
+        service.registerDocument{value: FEE}(secondHash);
+
+        assertEq(service.pendingWithdrawals(admin), 2 * FEE);
+        assertEq(service.pendingWithdrawals(alice), 0);
+        assertEq(service.pendingWithdrawals(bob), 0);
+        assertEq(address(service).balance, 2 * FEE);
+    }
+
+    function test_DuplicateDoesNotIncreasePendingWithdrawals() public {
+        vm.prank(alice);
+        service.registerDocument{value: FEE}(DOCUMENT_HASH);
+
+        vm.prank(bob);
+        vm.expectRevert("Document already registered");
+        service.registerDocument{value: FEE}(DOCUMENT_HASH);
+
+        assertEq(service.pendingWithdrawals(admin), FEE);
+        assertEq(address(service).balance, FEE);
+        assertEq(bob.balance, INITIAL_BALANCE);
+    }
+
+    function test_WithdrawOnlyRecordedFees() public {
+        vm.prank(alice);
+        service.registerDocument{value: FEE}(DOCUMENT_HASH);
+
+        uint256 extraEther = 1 ether;
+
+        vm.deal(address(service), FEE + extraEther);
+
+        uint256 adminBalanceBefore = admin.balance;
+
+        vm.prank(admin);
+        service.withdrawFees();
+
+        assertEq(service.pendingWithdrawals(admin), 0);
+        assertEq(admin.balance, adminBalanceBefore + FEE);
+        assertEq(address(service).balance, extraEther);
+
+        vm.prank(admin);
+        vm.expectRevert("No fees to withdraw");
+        service.withdrawFees();
+
+        assertEq(address(service).balance, extraEther);
+    }
 }
