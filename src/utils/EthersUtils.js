@@ -31,7 +31,13 @@ export async function connectWalletMetamask() {
     };
 }
 
-export async function registerDocument(signer, documentHash) {
+export async function registerDocument(
+  signer,
+  documentHash,
+  onProgress = () => {}
+) {
+  onProgress("preparing");
+
   if (!ethers.isHexString(documentHash, 32)) {
       throw new Error(
           "Introdu un hash valid: 0x urmat de 64 de caractere hexazecimale."
@@ -61,12 +67,27 @@ export async function registerDocument(signer, documentHash) {
 
   const fee = await service.registrationFee();
 
+  onProgress("awaitingApproval");
+
   const transaction = await service.registerDocument(
       documentHash,
       { value: fee }
   );
 
-  return transaction.wait();
+  onProgress("pending", transaction.hash);
+
+  const receipt = await transaction.wait();
+
+  if (!receipt || receipt.status !== 1) {
+      const error = new Error(
+          "Nu s-a obținut o confirmare de succes."
+      );
+
+      error.receipt = receipt;
+      throw error;
+  }
+
+  return receipt;
 }
 
 export async function verifyDocument(provider, documentHash) {
@@ -109,4 +130,52 @@ export async function verifyDocument(provider, documentHash) {
       registeredBy: document.registeredBy,
       registeredAt: Number(document.registeredAt)
   };
+}
+
+export function getErrorMessage(error) {
+  if (
+      error?.code === 4001 ||
+      error?.code === "ACTION_REJECTED"
+  ) {
+      return "Ai refuzat cererea în MetaMask.";
+  }
+
+  if (error?.code === "INSUFFICIENT_FUNDS") {
+      return "Sold insuficient pentru taxă și gazul tranzacției.";
+  }
+
+  if (error?.code === "TRANSACTION_REPLACED") {
+      return (
+          "Tranzacția a fost înlocuită sau anulată. " +
+          "Verifică activitatea din MetaMask."
+      );
+  }
+
+  const reason = error?.reason || error?.revert?.args?.[0];
+
+  const contractMessages = {
+      "Document already registered":
+          "Documentul este deja înregistrat.",
+      "Incorrect registration fee":
+          "Taxa trimisă nu corespunde taxei contractului.",
+      "Only registration service":
+          "Serviciul nu este autorizat în registru.",
+      "Only admin":
+          "Operațiunea este permisă numai administratorului."
+  };
+
+  if (reason && contractMessages[reason]) {
+      return contractMessages[reason];
+  }
+
+  if (error?.receipt?.status === 0) {
+      return "Tranzacția a fost inclusă în bloc, dar a eșuat.";
+  }
+
+  return (
+      reason ||
+      error?.shortMessage ||
+      error?.message ||
+      "Operațiunea nu a reușit."
+  );
 }

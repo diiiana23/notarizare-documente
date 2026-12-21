@@ -1,17 +1,32 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     connectWalletMetamask,
-    registerDocument
+    registerDocument,
+    getErrorMessage
 } from "./utils/EthersUtils.js";
 import { VerifyDocument } from "./components/VerifyDocument.jsx";
+
+const STATUS_MESSAGES = {
+    preparing: "Se verifică datele și se pregătește tranzacția.",
+    awaitingApproval: "Așteaptă aprobarea ta în MetaMask.",
+    pending: "Tranzacție trimisă. Se așteaptă includerea în bloc.",
+    confirmed: "Document înregistrat. Tranzacția a fost confirmată în bloc.",
+    rejected: "Ai refuzat trimiterea tranzacției.",
+    failed: "Înregistrarea nu a reușit.",
+    unknown:
+        "Tranzacția a fost trimisă, dar rezultatul nu a putut fi confirmat. Verifică activitatea din MetaMask."
+};
 
 export default function App() {
     const [wallet, setWallet] = useState(null);
     const [connecting, setConnecting] = useState(false);
     const [documentHash, setDocumentHash] = useState("");
     const [registering, setRegistering] = useState(false);
-    const [message, setMessage] = useState("");
+    const [transactionStatus, setTransactionStatus] = useState("idle");
+    const [transactionHash, setTransactionHash] = useState("");
     const [error, setError] = useState("");
+
+    const registrationAttempt = useRef(0);
 
     useEffect(() => {
         if (!window.ethereum) {
@@ -19,8 +34,12 @@ export default function App() {
         }
 
         function resetConnection() {
+            registrationAttempt.current += 1;
+
             setWallet(null);
-            setMessage("");
+            setRegistering(false);
+            setTransactionStatus("idle");
+            setTransactionHash("");
             setError("");
         }
 
@@ -40,20 +59,19 @@ export default function App() {
     }, []);
 
     async function handleConnect() {
+        registrationAttempt.current += 1;
+
         setConnecting(true);
         setError("");
-        setMessage("");
         setWallet(null);
+        setTransactionStatus("idle");
+        setTransactionHash("");
 
         try {
             const connectedWallet = await connectWalletMetamask();
             setWallet(connectedWallet);
         } catch (error) {
-            setError(
-                error.shortMessage ||
-                error.message ||
-                "Conectarea nu a reușit."
-            );
+            setError(getErrorMessage(error));
         } finally {
             setConnecting(false);
         }
@@ -67,34 +85,64 @@ export default function App() {
             return;
         }
 
+        const attempt = ++registrationAttempt.current;
+        let submittedHash = "";
+
         setRegistering(true);
         setError("");
-        setMessage("");
+        setTransactionHash("");
+        setTransactionStatus("preparing");
 
         try {
             const receipt = await registerDocument(
                 wallet.signer,
-                documentHash.trim()
+                documentHash.trim(),
+                (status, hash) => {
+                    if (hash) {
+                        submittedHash = hash;
+                    }
+
+                    if (attempt !== registrationAttempt.current) {
+                        return;
+                    }
+
+                    setTransactionStatus(status);
+
+                    if (hash) {
+                        setTransactionHash(hash);
+                    }
+                }
             );
 
-            setMessage(
-                `Document înregistrat. Tranzacție: ${receipt.hash}`
-            );
+            if (attempt !== registrationAttempt.current) {
+                return;
+            }
+
+            setTransactionHash(receipt.hash);
+            setTransactionStatus("confirmed");
         } catch (error) {
+            if (attempt !== registrationAttempt.current) {
+                return;
+            }
+
             if (
                 error.code === 4001 ||
                 error.code === "ACTION_REJECTED"
             ) {
-                setError("Ai refuzat tranzacția în MetaMask.");
+                setTransactionStatus("rejected");
+            } else if (error.receipt?.status === 0) {
+                setTransactionStatus("failed");
+            } else if (submittedHash) {
+                setTransactionStatus("unknown");
             } else {
-                setError(
-                    error.shortMessage ||
-                    error.message ||
-                    "Înregistrarea nu a reușit."
-                );
+                setTransactionStatus("failed");
             }
+
+            setError(getErrorMessage(error));
         } finally {
-            setRegistering(false);
+            if (attempt === registrationAttempt.current) {
+                setRegistering(false);
+            }
         }
     }
 
@@ -148,9 +196,12 @@ export default function App() {
                             id="document-hash"
                             type="text"
                             value={documentHash}
-                            onChange={(event) =>
-                                setDocumentHash(event.target.value)
-                            }
+                            onChange={(event) => {
+                                setDocumentHash(event.target.value);
+                                setTransactionStatus("idle");
+                                setTransactionHash("");
+                                setError("");
+                            }}
                             placeholder="0x..."
                             disabled={registering}
                             required
@@ -166,10 +217,25 @@ export default function App() {
                             disabled={registering}
                         >
                             {registering
-                                ? "Se înregistrează..."
+                                ? "Înregistrare în curs..."
                                 : "Înregistrează"}
                         </button>
                     </form>
+                </section>
+            )}
+
+            {transactionStatus !== "idle" && (
+                <section aria-live="polite">
+                    <h2>Starea tranzacției</h2>
+
+                    <p>{STATUS_MESSAGES[transactionStatus]}</p>
+
+                    {transactionHash && (
+                        <p style={{ overflowWrap: "anywhere" }}>
+                            <strong>Hash tranzacție:</strong>{" "}
+                            {transactionHash}
+                        </p>
+                    )}
                 </section>
             )}
 
@@ -177,7 +243,6 @@ export default function App() {
                 <VerifyDocument provider={wallet.provider} />
             )}
 
-            {message && <p role="status">{message}</p>}
             {error && <p role="alert">{error}</p>}
         </main>
     );
