@@ -103,7 +103,7 @@ Taxele sunt acumulate în pendingWithdrawals pentru administrator. La retragere,
 
 Sunt necesare Git, Node.js, npm, Foundry și extensia MetaMask.
 
-Repository-ul este privat; clonarea necesită acces acordat contului GitHub.
+Repository-ul este public și poate fi clonat pentru evaluare.
 
 ```bash
 git clone --recurse-submodules https://github.com/diiiana23/notarizare-documente.git
